@@ -142,6 +142,53 @@ test('ingombro: la copertura è possibile se e solo se l\'ingombro entra nel sor
   assert.ok(C.ingombro(T)[0] > w); // nessuno spostamento basterebbe: va allontanato il telefono
 });
 
+test('controlli dello scatto: casi tipici', () => {
+  const w = 1080, h = 1920;
+  const occhi = (e, gradi = 0, x0 = 444, y0 = 900) => {
+    const t = (gradi * Math.PI) / 180;
+    return C.similitudine([x0, y0], [x0 + e * Math.cos(t), y0 + e * Math.sin(t)], ...C.bersaglioOcchi());
+  };
+  const zero = { imb: 0, bec: 0, rap: 0.15 };
+  // volto ben inquadrato, primo scatto: tutto verde, la distanza si fissa ora
+  let e = C.esame({ T: occhi(170), w, h, media: zero });
+  assert.equal(e.pronto, true); assert.equal(e.copre, true);
+  assert.equal(e.distanza.valore, 'si fissa ora');
+  assert.deepEqual(e.difetti, []); assert.equal(e.primoDifetto, null);
+  // viso girato di 8°
+  e = C.esame({ T: occhi(170), w, h, media: { ...zero, imb: -8.4 } });
+  assert.equal(e.pronto, false); assert.equal(e.primoDifetto, 'frontale');
+  assert.equal(e.frontale.valore, '8°');
+  assert.match(e.difetti[0], /girato di 8°/);
+  // telefono troppo in basso
+  e = C.esame({ T: occhi(170), w, h, media: { ...zero, bec: 11 } });
+  assert.equal(e.primoDifetto, 'altezza');
+  assert.match(e.altezza.consiglio, /altezza degli occhi/);
+  // più vicino del solito del 15 %
+  e = C.esame({ T: occhi(170), w, h, media: { ...zero, rap: 0.115 }, distRif: 0.1 });
+  assert.equal(e.primoDifetto, 'distanza'); assert.equal(e.distanza.valore, '+15 %');
+  assert.match(e.distanza.consiglio, /^Allontana/);
+  e = C.esame({ T: occhi(170), w, h, media: { ...zero, rap: 0.09 }, distRif: 0.1 });
+  assert.equal(e.distanza.valore, '−10 %'); assert.equal(e.distanza.ok, true);
+  // troppo vicino: non entra in alcun modo, e lo scatto resta bloccato
+  e = C.esame({ T: occhi(260), w, h, media: zero });
+  assert.equal(e.copre, false); assert.equal(e.primoDifetto, 'quadro');
+  assert.match(e.quadro.consiglio, /^Allontana il telefono/);
+  // entrerebbe con la testa diritta: va raddrizzata
+  e = C.esame({ T: occhi(205, 9, 437, 900), w, h, media: zero });
+  assert.equal(e.copre, false);
+  assert.match(e.quadro.consiglio, /^Raddrizza/);
+  // entra ma è fuori centro
+  e = C.esame({ T: occhi(170, 0, 120, 900), w, h, media: zero });
+  assert.equal(e.copre, false);
+  assert.match(e.quadro.consiglio, /^Sposta/);
+  // volto minuscolo: troppo piccolo
+  e = C.esame({ T: occhi(60, 0, 510, 900), w, h, media: zero });
+  assert.equal(e.quadro.ok, false); assert.match(e.quadro.consiglio, /^Avvicina/);
+  // senza matrice d'assetto i due controlli angolari non bloccano
+  e = C.esame({ T: occhi(170), w, h, media: { imb: 30, bec: 30, rap: 0.15 }, conAssetto: false });
+  assert.equal(e.pronto, true); assert.equal(e.frontale.valore, '–');
+});
+
 test('angoli d\'assetto dalla matrice di rotazione', () => {
   const rad = Math.PI / 180;
   const R = (th, ps, ph) => { // Rx(θ)·Ry(ψ)·Rz(φ), per colonne in un vettore 4×4
@@ -208,6 +255,14 @@ function gitHubFinto({ vuoto = false } = {}) {
       file.set(percorso, sha);
       return risposta(201, { content: { sha, size: corpo.content.length } });
     }
+    if (opz.method === 'DELETE' && p.startsWith('/contents/')) {
+      const percorso = decodeURIComponent(p.slice('/contents/'.length));
+      const corpo = JSON.parse(opz.body);
+      if (!file.has(percorso)) return risposta(404, {});
+      if (file.get(percorso) !== corpo.sha) return risposta(409, {});
+      file.delete(percorso);
+      return risposta(200, {});
+    }
     if (opz.method === 'GET' && p.startsWith('/git/blobs/')) return risposta(200, 'JPEG');
     return risposta(404, {});
   };
@@ -249,6 +304,23 @@ test('archivio: una sola foto al giorno fra due dispositivi', async () => {
   await assert.rejects(mac.salva('2026-12-19', 'Qw==', 'Mac'), (e) => e.codice === 'ESISTE');
   await mac.salva('2026-12-20', 'Qw==', 'Mac');
   assert.equal(finto.file.size, 2);
+});
+
+test('archivio: rifare la foto di oggi', async () => {
+  const finto = gitHubFinto();
+  const a = nuovoArchivio(finto);
+  const f = await a.salva('2026-12-19', 'QQ==', 'primo scatto');
+  await assert.rejects(a.salva('2026-12-19', 'Qg==', 'secondo'), (e) => e.codice === 'ESISTE');
+  await a.elimina(f.chiave, f.sha, 'elimina');
+  assert.equal(finto.file.size, 0);
+  const del = finto.registro.find((r) => r.metodo === 'DELETE');
+  assert.equal(JSON.parse(del.opz.body).sha, f.sha);
+  await a.elimina(f.chiave, f.sha, 'di nuovo'); // già eliminata: nessun errore
+  await a.salva('2026-12-19', 'Qg==', 'secondo scatto');
+  assert.deepEqual((await a.elenco()).map((v) => v.chiave), ['2026-12-19']);
+  const m = new C.ArchivioMemoria({ chiavi: ['2026-12-19'] });
+  await m.elimina('2026-12-19');
+  assert.equal((await m.elenco()).length, 0);
 });
 
 test('archivio: errori leggibili', async () => {

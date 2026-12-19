@@ -21,9 +21,25 @@ Per provarla senza archivio: `https://braucci.github.io/biaface/?demo`.
 
 ## Uso quotidiano
 
-Tocca **Scatta la foto di oggi**. Il volto viene portato in posizione da solo; la livella indica se la testa è girata o inclinata, e il dato «distanza» se sei più vicino o più lontano del solito. La foto precedente resta in trasparenza per confrontare espressione e postura. Dopo lo scatto controlli il risultato e scegli **Salva nell'archivio** oppure **Ripeti lo scatto**: una volta salvata, la foto del giorno non si ripete.
+Tocca **Scatta la foto di oggi**. L'app tiene il volto fermo al centro dello schermo, quindi a occhio non vedi se sei storto o lontano: te lo dicono la cornice e quattro controlli.
+
+| Controllo | Verde quando |
+|---|---|
+| Volto intero | il volto entra tutto nel fotogramma |
+| Distanza solita | il telefono è alla stessa distanza del primo scatto (±12 %) |
+| Viso frontale | guardi dritto nell'obiettivo (entro 5°) |
+| Altezza giusta | il telefono è all'altezza degli occhi (entro 6°) |
+
+- **Cornice ambra**: la riga in alto dice che cosa correggere.
+- **Cornice verde**: tutto in regola. Con lo scatto automatico (attivo di serie) parte il conto alla rovescia 3, 2, 1 e la foto si scatta da sola; altrimenti premi il pulsante.
+- **Dopo lo scatto** compare il verdetto: «Scatto valido» oppure «Meglio ripetere», con il motivo. Tenendo premuto il pulsante grigio vedi la foto precedente al posto di quella nuova, per confrontarle.
+- Se la foto salvata non ti convince: **Impostazioni › Elimina la foto di oggi e rifalla**. Le foto dei giorni passati non si toccano.
 
 Per risultati confrontabili: stessa luce, stessa distanza, espressione neutra.
+
+## Aggiornamenti
+
+Quando sul sito c'è una versione nuova, l'app mostra in alto «È disponibile la versione …»: tocca **Aggiorna ora**. La versione in uso è scritta in fondo al cruscotto.
 
 ## Sviluppo
 

@@ -2,7 +2,7 @@
 // Nessuna dipendenza dal DOM: tutto ciò che sta qui si prova con Node
 // (vedi tests/core.test.js) senza browser né fotocamera.
 
-export const VERSIONE = '1.1.0';
+export const VERSIONE = '1.2.0';
 
 export const MESI = [
   'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
@@ -218,6 +218,76 @@ export function ingombro(T, W = FORMATO.W, H = FORMATO.H) {
   return [(W * c + H * s) / k, (W * s + H * c) / k];
 }
 
+// ───────────────────────────── Controlli dello scatto ─────────────────────────────
+
+export const TOLLERANZE = Object.freeze({
+  imbardata: 5,    // [°] viso girato a destra o a sinistra
+  beccheggio: 6,   // [°] telefono sopra o sotto la linea degli occhi
+  distanza: 0.12,  // scostamento relativo dalla distanza di riferimento
+  scalaMax: 2.4,   // ingrandimento massimo del sorgente (oltre, il volto è troppo piccolo)
+});
+
+const ORDINE_CONTROLLI = ['quadro', 'distanza', 'frontale', 'altezza'];
+
+/**
+ * I quattro controlli dello scatto, in linguaggio piano.
+ *   T: similitudine di allineamento; w, h: dimensioni del sorgente;
+ *   media: medie mobili {imb, bec, rap} di imbardata, beccheggio e
+ *          rapporto distanza-occhi / lato corto del sensore;
+ *   conAssetto: false se il rilevatore non ha fornito la matrice d'assetto;
+ *   distRif: rapporto di riferimento (null al primo scatto).
+ * Per ogni controllo: ok, valore (lettura breve), consiglio (cosa fare adesso),
+ * difetto (come compare nel verdetto dopo lo scatto).
+ */
+export function esame({ T, w, h, media, conAssetto = true, distRif = null, toll = TOLLERANZE, W = FORMATO.W, H = FORMATO.H }) {
+  const k = scala(T);
+  const [iw, ih] = ingombro(T, W, H);
+  const entra = iw <= w + 1 && ih <= h + 1;          // basterebbe spostare il telefono
+  const entraDritto = W / k <= w + 1 && H / k <= h + 1; // entrerebbe se la testa fosse diritta
+  const copre = copertura(T, w, h, W, H);
+  const grandeAbbastanza = k <= toll.scalaMax;
+  const gradi = (x) => `${Math.round(Math.abs(x))}°`;
+  const scarto = distRif ? media.rap / distRif - 1 : 0;
+  const pct = `${Math.round(Math.abs(scarto) * 100)} %`;
+  const voci = {
+    quadro: {
+      ok: copre && grandeAbbastanza,
+      valore: '',
+      consiglio: !entra
+        ? (entraDritto ? 'Raddrizza la testa: inclinata così non entra nel fotogramma.' : 'Allontana il telefono: il volto non entra nel fotogramma.')
+        : !copre ? 'Sposta il telefono per centrare il volto.'
+          : 'Avvicina il telefono: il volto è troppo piccolo.',
+      difetto: 'il volto era troppo piccolo nell\'inquadratura',
+    },
+    distanza: {
+      ok: !distRif || Math.abs(scarto) <= toll.distanza,
+      valore: distRif ? `${scarto >= 0 ? '+' : '−'}${pct}` : 'si fissa ora',
+      consiglio: scarto > 0 ? 'Allontana un poco il telefono: sei più vicino del solito.' : 'Avvicina un poco il telefono: sei più lontano del solito.',
+      difetto: scarto > 0 ? `eri più vicino del solito del ${pct}` : `eri più lontano del solito del ${pct}`,
+    },
+    frontale: {
+      ok: !conAssetto || Math.abs(media.imb) <= toll.imbardata,
+      valore: conAssetto ? gradi(media.imb) : '–',
+      consiglio: 'Gira il viso verso l\'obiettivo e guarda dritto.',
+      difetto: `il viso era girato di ${gradi(media.imb)} (al massimo ${toll.imbardata}°)`,
+    },
+    altezza: {
+      ok: !conAssetto || Math.abs(media.bec) <= toll.beccheggio,
+      valore: conAssetto ? gradi(media.bec) : '–',
+      consiglio: 'Porta il telefono all\'altezza degli occhi e tieni la testa dritta.',
+      difetto: `il telefono non era all'altezza degli occhi (${gradi(media.bec)}, al massimo ${toll.beccheggio}°)`,
+    },
+  };
+  const falliti = ORDINE_CONTROLLI.filter((c) => !voci[c].ok);
+  return {
+    ...voci,
+    copre,
+    pronto: falliti.length === 0,
+    primoDifetto: falliti[0] ?? null,
+    difetti: falliti.map((c) => voci[c].difetto),
+  };
+}
+
 /**
  * Angoli d'assetto della testa, in gradi, dalla matrice 4×4 (per colonne)
  * restituita dal rilevatore. Con R = Rx(beccheggio)·Ry(imbardata)·Rz(rollio):
@@ -362,6 +432,16 @@ export class ArchivioGitHub {
     throw new ErroreArchivio('GENERICO', 'Salvataggio non riuscito.');
   }
 
+  /** Elimina la foto di un giorno (serve a rifare la foto di oggi). sha: quello del file. */
+  async elimina(chiave, sha, messaggio) {
+    if (!this.ramo) await this.info();
+    const r = await this._richiesta('DELETE', `/contents/${percorsoFoto(chiave)}`, {
+      corpo: { message: messaggio, sha, branch: this.ramo },
+    });
+    if (r.ok || r.status === 404) return; // 404: già eliminata
+    throw this._errore(r);
+  }
+
   /** Contenuto di una foto, dato lo sha del blob. */
   async leggi(sha) {
     const r = await this._richiesta('GET', `/git/blobs/${sha}`, { accetta: 'application/vnd.github.raw+json' });
@@ -398,6 +478,8 @@ export class ArchivioMemoria {
     this.voci.set(chiave, { blob: new Blob([binario], { type: 'image/jpeg' }) });
     return { chiave, percorso, sha: `mem-${chiave}`, dimensione: binario.length };
   }
+
+  async elimina(chiave) { this.voci.delete(chiave); }
 
   async leggi(sha) {
     const chiave = sha.replace(/^mem-/, '');

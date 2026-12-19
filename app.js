@@ -1,20 +1,11 @@
 // BiaFace — interfaccia. La logica pura sta in core.js.
-import * as C from './core.js?v=1.1.0';
+import * as C from './core.js?v=1.2.0';
 
 const { W, H } = C.FORMATO;
 
 // Rilevatore dei punti del volto (MediaPipe Face Landmarker), caricato solo all'apertura della fotocamera.
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
 const MODELLO = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-
-// Tolleranze dello scatto
-const TOLL = {
-  imbardata: 5,     // [°] testa girata a destra/sinistra
-  beccheggio: 6,    // [°] testa alzata/abbassata
-  distanza: 0.12,   // scostamento relativo dalla distanza abituale
-  scalaMax: 2.4,    // ingrandimento massimo accettabile del sorgente
-  stabileMs: 1400,  // permanenza in assetto prima dello scatto automatico
-};
 
 const $ = (s, r = document) => r.querySelector(s);
 const nascondi = (el, si) => el.toggleAttribute('hidden', !!si);
@@ -321,14 +312,25 @@ function base64DaBlob(blob) {
 }
 
 // ─────────────────────────────── Fotocamera ───────────────────────────────
+//
+// Durante l'inquadratura il volto resta fermo sullo schermo (lo allinea l'app),
+// quindi a occhio non si vede se si è storti o lontani: il giudizio lo danno
+// i quattro controlli di C.esame, mostrati a parole, con la cornice verde o ambra.
 
 const cam = {
   attiva: false, fase: 'live', modo: 'carico', // modo: carico | auto | manuale
   flusso: null, rilevatore: null, ctx: null, raf: 0,
-  volto: false, rapporto: 0, okDa: 0, chiave: null, urlFantasma: null,
-  ultimoTesto: 0,
+  esame: null,        // controlli sul fotogramma corrente
+  esameScatto: null,  // controlli congelati all'istante dello scatto
+  media: null,        // medie mobili di assetto e distanza: smorzano il tremolio delle letture
+  prontoDa: 0, ultimoTesto: 0, conto: 0,
+  chiave: null, urlFantasma: null, dim: '',
+  auto: true, opacita: 0.3,
 };
 const [BERSAGLIO_S, BERSAGLIO_D] = C.bersaglioOcchi();
+const CONTO_MS = 3000;   // conto alla rovescia dello scatto automatico
+const SMORZA = 0.3;      // peso del fotogramma nuovo nelle medie mobili
+const SEGNI = { ok: '✓', no: '!', attesa: '·' };
 
 function scrivi(el, testo, classe) {
   if (el.textContent !== testo) el.textContent = testo;
@@ -338,6 +340,7 @@ function scrivi(el, testo, classe) {
     el.dataset.classe = classe;
   }
 }
+const statoCamera = (testo, classe = '') => scrivi($('#cam-stato'), testo, classe);
 
 async function caricaRilevatore() {
   if (cam.rilevatore) return;
@@ -354,42 +357,79 @@ async function caricaRilevatore() {
 }
 
 function scriviModo() {
-  const etichetta = { carico: 'carico il rilevatore…', auto: 'allineamento automatico', manuale: 'allineamento manuale' }[cam.modo];
+  const etichetta = { carico: 'avvio…', auto: 'allineamento automatico', manuale: 'allineamento manuale' }[cam.modo];
   $('#cam-modo').textContent = cam.dim ? `${etichetta}\nsensore ${cam.dim}` : etichetta;
 }
+
+const MSG_MANUALE = 'Porta gli occhi sui due cerchi rossi e il viso dentro l\'ovale, poi scatta.';
 
 function impostaModo(modo) {
   cam.modo = modo;
   scriviModo();
   nascondi($('#cam-guida'), modo === 'auto');
-  $('#cam-live').classList.toggle('manuale', modo === 'manuale');
-  $('.livella').classList.toggle('assente', modo !== 'auto');
-  $('#cam-auto').disabled = modo !== 'auto';
+  $('#controlli').hidden = modo !== 'auto';
   if (modo === 'manuale') {
     $('#cam-scatta').disabled = false;
-    scrivi($('#cam-stato'), 'Porta occhi e contorno del volto sulle guide, poi scatta.', '');
+    statoCamera(MSG_MANUALE);
   }
 }
 
-async function apriFotocamera() {
+function mostraControlli(e) {
+  for (const li of document.querySelectorAll('#controlli li')) {
+    const c = li.dataset.c;
+    const st = !e ? 'attesa' : e[c].ok ? 'ok' : 'no';
+    if (li.dataset.stato !== st) {
+      li.dataset.stato = st;
+      li.querySelector('.segno').textContent = SEGNI[st];
+    }
+    scrivi(li.querySelector('.valore'), e ? e[c].valore : '');
+  }
+}
+
+function mostraConto(n) {
+  if (cam.conto === n) return;
+  cam.conto = n;
+  const el = $('#cam-conto');
+  el.textContent = n ? String(n) : '';
+  el.hidden = !n;
+}
+
+function cornice(stato) { // 'pronto' | 'attesa' | ''
+  const t = $('#cam-tela');
+  t.classList.toggle('pronto', stato === 'pronto');
+  t.classList.toggle('attesa', stato === 'attesa');
+}
+
+function mostraFantasma(confronto = false) {
+  const img = $('#cam-fantasma');
+  if (!cam.urlFantasma) { img.hidden = true; return; }
+  if (confronto) { img.style.opacity = 1; img.hidden = false; return; }
+  img.style.opacity = cam.opacita;
+  img.hidden = cam.fase !== 'live' || cam.opacita <= 0;
+}
+
+async function apriFotocamera({ senzaSincronia = false } = {}) {
   if (!navigator.mediaDevices?.getUserMedia) {
     avviso('Questo browser non dà accesso alla fotocamera (serve una pagina https).', true);
     return;
   }
-  await sincronizza({ silenzioso: true });
+  if (!senzaSincronia) await sincronizza({ silenzioso: true });
   if (stato.foto.has(stato.oggi)) { avviso('La foto di oggi è già in archivio.'); return; }
 
-  const el = $('#fotocamera');
-  el.hidden = false;
+  $('#fotocamera').hidden = false;
   document.body.style.overflow = 'hidden';
   cam.ctx = $('#cam-canvas').getContext('2d', { alpha: false });
   cam.ctx.fillStyle = '#20242a'; cam.ctx.fillRect(0, 0, W, H);
   cam.distRif = memoria.leggi('distanzaRif');
+  cam.auto = memoria.leggi('autoScatto', true);
+  cam.opacita = memoria.leggi('fantasma', 0.3);
+  cam.media = null; cam.esame = null;
   $('#cam-data').textContent = C.dataBreve(stato.oggi);
-  faseLive();
-  scrivi($('#cam-stato'), 'Avvio la fotocamera…', '');
-  $('#cam-scatta').disabled = true;
   impostaModo('carico');
+  faseLive();
+  statoCamera('Avvio la fotocamera…');
+  $('#cam-scatta').disabled = true;
+  mostraControlli(null);
 
   try {
     cam.flusso = await navigator.mediaDevices.getUserMedia({
@@ -411,18 +451,18 @@ async function apriFotocamera() {
   preparaFantasma();
 
   if (new URLSearchParams(location.search).has('manuale')) { impostaModo('manuale'); return; }
+  statoCamera('Preparo il riconoscimento del volto…');
   const scadenza = new Promise((_, no) => setTimeout(() => no(new Error('tempo scaduto')), 30000));
   try {
     await Promise.race([caricaRilevatore(), scadenza]);
     if (cam.attiva) impostaModo('auto');
   } catch {
-    if (cam.attiva) { impostaModo('manuale'); avviso('Rilevatore del volto non disponibile: allineamento manuale con le guide.'); }
+    if (cam.attiva) { impostaModo('manuale'); avviso('Riconoscimento del volto non disponibile: allineamento manuale con le guide.'); }
   }
 }
 
 async function preparaFantasma() {
-  const img = $('#cam-fantasma');
-  img.hidden = true;
+  $('#cam-fantasma').hidden = true;
   const precedente = stato.ordine.filter((k) => k < stato.oggi).pop();
   if (!precedente) return;
   try {
@@ -430,10 +470,9 @@ async function preparaFantasma() {
     if (!cam.attiva) return;
     if (cam.urlFantasma) URL.revokeObjectURL(cam.urlFantasma);
     cam.urlFantasma = URL.createObjectURL(blob);
-    img.src = cam.urlFantasma;
-    img.style.opacity = $('#cam-fantasma-op').value;
-    img.hidden = cam.fase !== 'live';
-  } catch { /* senza fantasma si scatta lo stesso */ }
+    $('#cam-fantasma').src = cam.urlFantasma;
+    mostraFantasma();
+  } catch { /* senza foto precedente si scatta lo stesso */ }
 }
 
 function cicloFotocamera(ora) {
@@ -462,108 +501,124 @@ function cicloFotocamera(ora) {
       }
     }
   }
-  cam.volto = !!lettura;
-  if (!lettura) cam.quadroOk = false;
-  cam.rapporto = lettura?.rapporto ?? 0;
-  const Td = T ?? C.adattaCopertura(w, h);
-  C.disegnaAllineata(cam.ctx, video, Td);
-  if (cam.modo === 'auto') aggiornaLetture(lettura, Td, w, h, ora);
+  C.disegnaAllineata(cam.ctx, video, T ?? C.adattaCopertura(w, h));
+  if (cam.modo === 'auto') aggiornaLetture(lettura, T, w, h, ora);
 }
 
 function aggiornaLetture(l, T, w, h, ora) {
-  const st = $('#cam-stato'), livella = $('.livella');
   nascondi($('#cam-guida'), !!l);
-  livella.classList.toggle('assente', !l?.assetto);
   if (!l) {
-    cam.okDa = 0;
+    cam.esame = null; cam.media = null; cam.prontoDa = 0;
     $('#cam-scatta').disabled = true;
-    scrivi(st, 'Porta il volto nell\'inquadratura.', 'attenzione');
-    scrivi($('#let-rollio'), '–', ''); scrivi($('#let-distanza'), '–', '');
+    $('#cam-scatta').classList.remove('pronto');
+    cornice('attesa');
+    mostraControlli(null);
+    mostraConto(0);
+    statoCamera('Inquadra il volto.', 'attenzione');
     return;
   }
-  const a = l.assetto;
-  const okAssetto = !a || (Math.abs(a.imbardata) <= TOLL.imbardata && Math.abs(a.beccheggio) <= TOLL.beccheggio);
-  const [iw, ih] = C.ingombro(T);
-  const okDimensioni = iw <= w + 1 && ih <= h + 1;
-  const okQuadro = C.copertura(T, w, h);
-  cam.quadroOk = okQuadro;
-  $('#cam-scatta').disabled = !okQuadro; // mai più bande scure nel file salvato
-  const okScala = C.scala(T) <= TOLL.scalaMax;
-  const scarto = cam.distRif ? l.rapporto / cam.distRif - 1 : 0;
-  const okDistanza = Math.abs(scarto) <= TOLL.distanza;
+  const a = l.assetto ?? { imbardata: 0, beccheggio: 0 };
+  const m = cam.media;
+  cam.media = m
+    ? { imb: m.imb + SMORZA * (a.imbardata - m.imb), bec: m.bec + SMORZA * (a.beccheggio - m.bec), rap: m.rap + SMORZA * (l.rapporto - m.rap) }
+    : { imb: a.imbardata, bec: a.beccheggio, rap: l.rapporto };
+  const e = C.esame({ T, w, h, media: cam.media, conAssetto: !!l.assetto, distRif: cam.distRif });
+  cam.esame = e;
 
-  if (a) {
-    const p = $('#livella-punto');
-    p.setAttribute('cx', (limita(a.imbardata / 15, -1, 1) * 25).toFixed(1));
-    p.setAttribute('cy', (limita(a.beccheggio / 15, -1, 1) * 25).toFixed(1));
-    livella.classList.toggle('ok', okAssetto);
-  }
-  if (ora - cam.ultimoTesto > 120) { // le cifre non devono sfarfallare
-    cam.ultimoTesto = ora;
-    scrivi($('#let-rollio'), `${numero(Math.abs(C.rotazione(T)), 1)}°`, '');
-    scrivi($('#let-distanza'), cam.distRif ? `${scarto > 0 ? '+' : ''}${Math.round(scarto * 100)} %` : 'da fissare', okDistanza ? 'ok' : 'attenzione');
-    if (a) scrivi($('#livella-testo'), `${numero(Math.abs(a.imbardata), 0)}° / ${numero(Math.abs(a.beccheggio), 0)}°`);
-  }
+  $('#cam-scatta').disabled = !e.copre; // un fotogramma scoperto darebbe bande scure: non si scatta
+  $('#cam-scatta').classList.toggle('pronto', e.pronto);
+  cornice(e.pronto ? 'pronto' : 'attesa');
+  if (ora - cam.ultimoTesto > 150) { cam.ultimoTesto = ora; mostraControlli(e); }
 
-  let testo = 'Assetto corretto.', classe = 'ok';
-  if (!okDimensioni) {
-    testo = Math.abs(C.rotazione(T)) > 6
-      ? 'Raddrizza la testa: così inclinata non entra nel fotogramma.'
-      : 'Allontana il telefono: il volto è troppo grande per il fotogramma.';
-    classe = 'attenzione';
+  if (!e.pronto) {
+    cam.prontoDa = 0;
+    mostraConto(0);
+    statoCamera(e[e.primoDifetto].consiglio, 'attenzione');
+    return;
   }
-  else if (!okQuadro) { testo = 'Sposta il telefono per centrare il volto.'; classe = 'attenzione'; }
-  else if (!okScala) { testo = 'Avvicinati: il volto è troppo piccolo.'; classe = 'attenzione'; }
-  else if (!okAssetto) { testo = 'Guarda dritto nell\'obiettivo: porta il punto al centro.'; classe = 'attenzione'; }
-  else if (!okDistanza) { testo = scarto > 0 ? 'Allontanati un poco: sei più vicino del solito.' : 'Avvicinati un poco: sei più lontano del solito.'; classe = 'attenzione'; }
-
-  const tuttoOk = classe === 'ok';
-  if (tuttoOk && $('#cam-auto').checked) {
-    if (!cam.okDa) cam.okDa = ora;
-    if (ora - cam.okDa >= TOLL.stabileMs) { scatta(); return; }
-    testo = 'Fermo così…';
-  } else {
-    cam.okDa = 0;
-  }
-  scrivi(st, testo, classe);
+  if (!cam.auto) { mostraConto(0); statoCamera('Tutto in regola: scatta.', 'ok'); return; }
+  if (!cam.prontoDa) cam.prontoDa = ora;
+  const resta = CONTO_MS - (ora - cam.prontoDa);
+  if (resta <= 0) { scatta(); return; }
+  mostraConto(Math.ceil(resta / 1000));
+  statoCamera('Tutto in regola: resta fermo.', 'ok');
 }
 
 function faseLive() {
   cam.fase = 'live';
-  cam.okDa = 0;
+  cam.prontoDa = 0;
+  cam.esameScatto = null;
+  cam.ultimoTesto = 0;
   $('#cam-tela').classList.add('specchio'); // anteprima a specchio, come in un selfie; il file salvato non è specchiato
+  cornice(cam.modo === 'auto' ? 'attesa' : '');
   $('#cam-live').hidden = false;
-  $('#cam-opzioni').hidden = false;
+  $('#verdetto').hidden = true;
   $('#cam-revisione').hidden = true;
-  $('#cam-fantasma').hidden = !cam.urlFantasma;
+  mostraFantasma();
   nascondi($('#cam-guida'), cam.modo === 'auto');
-  if (cam.modo === 'manuale') scrivi($('#cam-stato'), 'Porta occhi e contorno del volto sulle guide, poi scatta.', '');
+  if (cam.modo === 'manuale') statoCamera(MSG_MANUALE);
 }
 
 function scatta() {
-  if (cam.fase !== 'live' || !cam.attiva) return;
-  if (cam.modo === 'carico' || (cam.modo === 'auto' && (!cam.volto || !cam.quadroOk))) return;
+  if (cam.fase !== 'live' || !cam.attiva || cam.modo === 'carico') return;
+  if (cam.modo === 'auto' && !cam.esame?.copre) return;
   cam.fase = 'revisione';
   cam.chiave = C.chiaveData();
-  cam.rapportoScatto = cam.rapporto;
+  cam.esameScatto = cam.modo === 'auto' ? cam.esame : null;
+  cam.rapportoScatto = cam.modo === 'auto' ? cam.media.rap : 0;
+  mostraConto(0);
   timbraData(cam.ctx, cam.chiave);
   $('#cam-tela').classList.remove('specchio');
-  $('#cam-fantasma').hidden = true;
+  cornice('');
+  mostraFantasma();
   nascondi($('#cam-guida'), true);
   $('#cam-live').hidden = true;
-  $('#cam-opzioni').hidden = true;
-  $('#cam-revisione').hidden = false;
-  $('#cam-salva').disabled = false; $('#cam-ripeti').disabled = false;
-  scrivi($('#cam-stato'), 'Controlla lo scatto: una volta salvato, per oggi non si ripete.', '');
+  if (cam.esameScatto) mostraControlli(cam.esameScatto);
+  mostraVerdetto();
   const lampo = $('#cam-lampo');
   lampo.classList.remove('attivo'); void lampo.offsetWidth; lampo.classList.add('attivo');
+}
+
+function mostraVerdetto() {
+  const e = cam.esameScatto;
+  let esito, titolo, testo;
+  if (!e) {
+    esito = 'neutro';
+    titolo = 'Controlla tu lo scatto';
+    testo = 'Senza riconoscimento del volto l\'app non può giudicare: verifica che gli occhi stiano sulla stessa linea della foto precedente.';
+  } else if (!e.difetti.length) {
+    esito = 'ok';
+    titolo = 'Scatto valido';
+    testo = cam.distRif
+      ? 'Volto intero, frontale, alla distanza solita e con il telefono all\'altezza degli occhi.'
+      : 'Volto intero, frontale e con il telefono all\'altezza degli occhi. Questo scatto fissa anche la distanza da tenere nei prossimi giorni.';
+  } else {
+    esito = 'no';
+    titolo = 'Meglio ripetere';
+    const elenco = e.difetti.join('; ');
+    testo = `${elenco.charAt(0).toUpperCase()}${elenco.slice(1)}.`;
+  }
+  const v = $('#verdetto');
+  v.dataset.esito = esito;
+  $('#verdetto-titolo').textContent = titolo;
+  $('#verdetto-testo').textContent = testo;
+  v.hidden = false;
+
+  const salva = $('#cam-salva'), ripeti = $('#cam-ripeti');
+  salva.textContent = esito === 'no' ? 'Salva comunque' : 'Salva la foto di oggi';
+  salva.className = `btn ${esito === 'no' ? 'btn-scuro' : 'btn-primario'}`;
+  ripeti.className = `btn ${esito === 'no' ? 'btn-primario' : 'btn-scuro'}`;
+  salva.disabled = false; ripeti.disabled = false;
+  $('#cam-confronta').hidden = !cam.urlFantasma;
+  $('#cam-revisione').hidden = false;
+  statoCamera('');
 }
 
 async function salvaScatto() {
   if (cam.fase !== 'revisione') return;
   const chiave = cam.chiave;
   $('#cam-salva').disabled = true; $('#cam-ripeti').disabled = true;
-  scrivi($('#cam-stato'), 'Salvo nell\'archivio…', '');
+  statoCamera('Salvo nell\'archivio…');
   try {
     const blob = await new Promise((fatto) => $('#cam-canvas').toBlob(fatto, 'image/jpeg', 0.9));
     const base64 = await base64DaBlob(blob);
@@ -578,7 +633,7 @@ async function salvaScatto() {
     const s = C.scomponi(chiave);
     stato.vista = { anno: s.anno, mese: s.mese };
     disegnaCruscotto();
-    avviso(`Foto del ${C.dataBreve(chiave)} salvata in ${C.percorsoFoto(chiave).split('/').slice(0, 2).join('/')}.`);
+    avviso(`Foto di oggi salvata in ${C.percorsoFoto(chiave).split('/').slice(0, 2).join('/')}.`);
   } catch (e) {
     if (e?.codice === 'ESISTE') {
       chiudiFotocamera();
@@ -586,7 +641,7 @@ async function salvaScatto() {
       avviso('La foto di oggi è già stata scattata da un altro dispositivo: questo scatto non è stato salvato.', true);
     } else {
       $('#cam-salva').disabled = false; $('#cam-ripeti').disabled = false;
-      scrivi($('#cam-stato'), messaggio(e), 'attenzione');
+      statoCamera(messaggio(e), 'attenzione');
     }
   }
 }
@@ -598,8 +653,32 @@ function chiudiFotocamera() {
   cam.flusso = null;
   $('#cam-video').srcObject = null;
   if (cam.urlFantasma) { URL.revokeObjectURL(cam.urlFantasma); cam.urlFantasma = null; }
+  mostraConto(0);
   $('#fotocamera').hidden = true;
   document.body.style.overflow = '';
+}
+
+/** Elimina la foto di oggi e riapre la fotocamera. Le foto dei giorni passati non si toccano. */
+async function rifaiOggi() {
+  const f = stato.foto.get(stato.oggi);
+  if (!f) return;
+  if (!confirm(`Eliminare dall'archivio la foto di oggi (${C.dataBreve(f.chiave)}) per scattarne un'altra?`)) return;
+  const btn = $('#imp-rifai');
+  btn.disabled = true;
+  try {
+    const dispositivo = stato.config?.dispositivo ?? 'dimostrazione';
+    await stato.archivio.elimina(f.chiave, f.sha, `Elimina la foto del ${f.chiave} (${dispositivo})`);
+    stato.foto.delete(f.chiave);
+    stato.ordine = [...stato.foto.keys()].sort();
+    if (!stato.demo) memoria.scrivi('elenco', [...stato.foto.values()]);
+    $('#impostazioni').close();
+    disegnaCruscotto();
+    apriFotocamera({ senzaSincronia: true }); // l'elenco remoto potrebbe non essere ancora aggiornato
+  } catch (e) {
+    avviso(messaggio(e), true);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ─────────────────────────────── Montaggio ───────────────────────────────
@@ -932,16 +1011,36 @@ function mostraCollegamento() {
 function apriImpostazioni() {
   $('#imp-archivio').textContent = stato.archivio.nome;
   $('#imp-versione').textContent = C.VERSIONE;
+  $('#imp-auto').checked = memoria.leggi('autoScatto', true);
+  $('#imp-fantasma').value = memoria.leggi('fantasma', 0.3);
+  $('#imp-rifai-blocco').hidden = !stato.foto.has(stato.oggi);
   $('#imp-dispositivo').value = stato.config?.dispositivo ?? '';
   $('#imp-dispositivo').disabled = stato.demo;
   $('#imp-scollega').disabled = stato.demo;
   $('#impostazioni').showModal();
 }
 
+// ───────────────────────────── Aggiornamenti ─────────────────────────────
+
+let versioneNuova = null;
+
+/** Confronta la versione in uso con versione.json sul server e, se differisce, offre di ricaricare. */
+async function controllaVersione() {
+  try {
+    const r = await fetch(`versione.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return;
+    const { versione } = await r.json();
+    if (!versione || versione === C.VERSIONE) return;
+    versioneNuova = versione;
+    $('#aggiorna-testo').textContent = `È disponibile la versione ${versione} di BiaFace (in uso la ${C.VERSIONE}).`;
+    $('#striscia-aggiorna').hidden = false;
+  } catch { /* senza rete si riprova al prossimo ritorno sulla pagina */ }
+}
+
 // ───────────────────────────────── Avvio ─────────────────────────────────
 
 function collegaEventi() {
-  $('#btn-scatta').addEventListener('click', apriFotocamera);
+  $('#btn-scatta').addEventListener('click', () => apriFotocamera());
   $('#btn-sync').addEventListener('click', () => sincronizza());
   $('#btn-impostazioni').addEventListener('click', apriImpostazioni);
 
@@ -965,11 +1064,14 @@ function collegaEventi() {
   $('#cam-scatta').addEventListener('click', scatta);
   $('#cam-ripeti').addEventListener('click', faseLive);
   $('#cam-salva').addEventListener('click', salvaScatto);
-  const opacita = $('#cam-fantasma-op'), auto = $('#cam-auto');
-  opacita.value = memoria.leggi('fantasma', 0.3);
-  auto.checked = memoria.leggi('auto', false);
-  opacita.addEventListener('input', () => { $('#cam-fantasma').style.opacity = opacita.value; memoria.scrivi('fantasma', +opacita.value); });
-  auto.addEventListener('change', () => { cam.okDa = 0; memoria.scrivi('auto', auto.checked); });
+  const confronta = $('#cam-confronta');
+  const confrontaSi = (e) => { e.preventDefault(); if (cam.fase === 'revisione') mostraFantasma(true); };
+  const confrontaNo = () => mostraFantasma();
+  confronta.addEventListener('pointerdown', confrontaSi);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((t) => confronta.addEventListener(t, confrontaNo));
+  confronta.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') confrontaSi(e); });
+  confronta.addEventListener('keyup', confrontaNo);
+  confronta.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#fotocamera').hidden) chiudiFotocamera();
     if ($('#visore').open && e.key === 'ArrowLeft') passoVisore(-1);
@@ -1000,6 +1102,14 @@ function collegaEventi() {
     stato.config.dispositivo = e.target.value.trim() || dispositivoPredefinito();
     memoria.scrivi('config', stato.config);
   });
+  $('#imp-auto').addEventListener('change', (e) => memoria.scrivi('autoScatto', e.target.checked));
+  $('#imp-fantasma').addEventListener('input', (e) => memoria.scrivi('fantasma', +e.target.value));
+  $('#imp-rifai').addEventListener('click', rifaiOggi);
+  $('#aggiorna-ora').addEventListener('click', () => {
+    const q = new URLSearchParams(location.search);
+    q.set('v', versioneNuova);
+    location.replace(`${location.pathname}?${q}`); // indirizzo nuovo: il browser non può servire la pagina vecchia dalla cache
+  });
   $('#imp-distanza').addEventListener('click', () => { memoria.togli('distanzaRif'); avviso('Distanza di riferimento azzerata: verrà fissata al prossimo scatto.'); });
   $('#imp-scollega').addEventListener('click', () => {
     if (!confirm('Scollegare questo dispositivo dall\'archivio? Le foto restano su GitHub.')) return;
@@ -1008,7 +1118,11 @@ function collegaEventi() {
   });
 
   // Allineamento fra dispositivi: al ritorno sulla pagina e ogni minuto
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#fotocamera').hidden) sincronizza({ silenzioso: true }); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    controllaVersione();
+    if ($('#fotocamera').hidden) sincronizza({ silenzioso: true });
+  });
   setInterval(() => { if (!document.hidden && $('#fotocamera').hidden && !$('#proiezione').open) sincronizza({ silenzioso: true }); }, 60000);
 }
 
@@ -1019,6 +1133,8 @@ async function avvia() {
   stato.vista = { anno: o.anno, mese: o.mese };
   memoria.togli('distanza'); // riferimento della v1.0, non più valido con la nuova inquadratura
   document.fonts?.load?.('600 34px "JetBrains Mono"').catch(() => {});
+  $('#piede').textContent = `BiaFace ${C.VERSIONE}`;
+  controllaVersione();
 
   if (stato.demo) {
     stato.archivio = archivioDimostrativo();

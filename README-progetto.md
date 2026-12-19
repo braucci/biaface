@@ -1,15 +1,16 @@
 # BiaFace — note di progetto
 
-Versione 1.1.0
+Versione 1.2.0
 
 ## 1. Struttura
 
 | File | Contenuto |
 |---|---|
-| `core.js` | Nucleo logico senza DOM: date e percorsi, similitudine di allineamento, angoli d'assetto, client dell'archivio. Si prova con Node. |
+| `core.js` | Nucleo logico senza DOM: date e percorsi, similitudine di allineamento, ingombro e copertura, controlli dello scatto, angoli d'assetto, client dell'archivio. Si prova con Node. |
 | `app.js` | Interfaccia: cruscotto, calendario, fotocamera, visore, montaggio, impostazioni. |
 | `index.html`, `style.css` | Pagina e foglio di stile. |
-| `tests/core.test.js` | 17 prove del nucleo (`npm test`). |
+| `tests/core.test.js` | 19 prove del nucleo (`npm test`). |
+| `versione.json` | Versione pubblicata: l'app la confronta con la propria e propone l'aggiornamento. |
 | `manifest.webmanifest`, `icone/` | Installazione sulla schermata Home. |
 
 Nessuna fase di compilazione: i file si pubblicano così come sono. Dipendenze esterne caricate a tempo di esecuzione: i caratteri (Google Fonts) e, solo all'apertura della fotocamera, MediaPipe Face Landmarker 1.5.0 da jsDelivr con il relativo modello.
@@ -72,7 +73,24 @@ Se l'ingombro entra nel sorgente basta spostare il telefono; altrimenti nessuno 
 
 Esempio: sensore largo 1080 px in verticale, testa diritta. Serve $960\,e/192 \le 1080$, cioè una distanza fra gli occhi $e \le 216$ px, il 20 % della larghezza. Con la testa inclinata di 4,5° il limite scende a circa 197 px. Il primo scatto reale aveva $e \approx 0{,}24$ della larghezza e un rollio di circa 4,5°: da qui le bande scure, che la versione 1.0 non impediva.
 
-### 2.5 Ripiego manuale
+### 2.5 I quattro controlli e il verdetto
+
+Poiché l'allineamento avviene in tempo reale, sullo schermo il volto resta sempre fermo e centrato: chi si fotografa non può giudicare a occhio scala, distanza o assetto. Il giudizio è quindi esplicito (`esame` in `core.js`):
+
+| Controllo | Condizione | Consiglio se non soddisfatta |
+|---|---|---|
+| Volto intero | copertura del fotogramma e ingrandimento $k \le 2{,}4$ | allontana / raddrizza / sposta / avvicina (§ 2.4) |
+| Distanza solita | $\lvert r/r_0 - 1 \rvert \le 0{,}12$ | avvicina o allontana un poco |
+| Viso frontale | $\lvert\psi\rvert \le 5^\circ$ | gira il viso verso l'obiettivo |
+| Altezza giusta | $\lvert\theta\rvert \le 6^\circ$ | porta il telefono all'altezza degli occhi |
+
+dove $r$ è il rapporto fra distanza degli occhi e lato corto del sensore e $r_0$ il suo valore al primo scatto del dispositivo. Le letture angolari e $r$ sono filtrate con una media mobile esponenziale (peso 0,3 al fotogramma nuovo) per evitare che le spie sfarfallino attorno alle soglie.
+
+- Cornice ambra e consiglio del primo controllo non soddisfatto, nell'ordine della tabella; cornice verde quando tutti lo sono.
+- Lo scatto è possibile solo se il fotogramma è coperto. Con lo scatto automatico, quattro controlli verdi per 3 s consecutivi scattano la foto (conto alla rovescia a schermo).
+- Dopo lo scatto i controlli restano congelati e un verdetto riassume l'esito: «Scatto valido» oppure «Meglio ripetere» con l'elenco dei difetti. Tenendo premuto «foto precedente» si sostituisce l'anteprima con lo scatto del giorno prima, nello stesso fotogramma: occhi e contorni devono coincidere.
+
+### 2.6 Ripiego manuale
 
 Se il rilevatore non si carica (rete assente, browser datato) la fotocamera passa all'allineamento manuale: guide fisse per occhi e contorno, più la foto precedente in trasparenza. Si può forzare con `?manuale`.
 
@@ -86,6 +104,7 @@ Le foto stanno in un repository privato, lette e scritte con l'API REST di GitHu
 | elenco di tutte le foto (una richiesta) | `GET /repos/{u}/{r}/git/trees/{ramo}?recursive=1` |
 | creazione della foto del giorno | `PUT /repos/{u}/{r}/contents/{anno}/{mese}/{data}.jpg` |
 | lettura di una foto | `GET /repos/{u}/{r}/git/blobs/{sha}` |
+| eliminazione della foto di oggi (per rifarla) | `DELETE /repos/{u}/{r}/contents/{anno}/{mese}/{data}.jpg` |
 
 Le cartelle `anno/mese` non vanno create: Git le genera insieme al primo file che contengono.
 
@@ -94,6 +113,10 @@ Le cartelle `anno/mese` non vanno create: Git le genera insieme al primo file ch
 **Allineamento fra dispositivi.** L'elenco viene riletto all'avvio, al ritorno sulla pagina e ogni minuto, con `cache: 'no-store'` (l'API dichiara `max-age=60`). L'ultimo elenco noto è tenuto in `localStorage` per disegnare subito il calendario.
 
 **Il giorno** è quello del fuso orario del dispositivo.
+
+**Rifare la foto di oggi.** Dalle impostazioni si può eliminare la sola foto del giorno corrente (la `DELETE` richiede lo `sha` del file, che garantisce di eliminare proprio la versione vista). Dopo l'eliminazione la fotocamera si riapre senza rileggere l'elenco remoto, che potrebbe non essere ancora aggiornato.
+
+**Aggiornamenti.** GitHub Pages serve i file con `max-age=600`: per dieci minuti un dispositivo può ricevere la versione precedente. L'app legge `versione.json` senza cache all'avvio e a ogni ritorno sulla pagina; se differisce dalla propria propone «Aggiorna ora», che ricarica la pagina a un indirizzo nuovo (`?v=…`), quindi non servibile dalla cache. I file sono richiamati con `?v=` della versione, così pagina, stile e codice non si mescolano fra versioni.
 
 **Copie locali.** Le foto scaricate sono conservate in IndexedDB, indicizzate per `sha`: il montaggio non le riscarica.
 
@@ -113,11 +136,12 @@ L'esportazione registra il canvas con `MediaRecorder` in tempo reale: MP4 dove i
 
 Eseguite:
 
-- 17 prove del nucleo con Node (date, percorsi, similitudine, ingombro e copertura, assetto, archivio con server simulato, concorrenza fra due dispositivi);
+- 19 prove del nucleo con Node (date, percorsi, similitudine, ingombro e copertura, controlli dello scatto, assetto, archivio con server simulato, concorrenza fra due dispositivi, eliminazione e nuovo scatto);
 - prova al pixel in Chrome: due marcatori ruotati di 12° finiscono sui bersagli con errore < 0,05 px;
 - percorso completo in Chrome con fotocamera simulata e archivio dimostrativo: scatto, revisione, salvataggio, blocco del giorno, calendario, visore, montaggio, esportazione MP4.
 
-- primo scatto reale su iPhone (19 dicembre 2026): rilevatore, allineamento, data e salvataggio funzionanti; ha rivelato l'inquadratura troppo stretta corretta nella 1.1.0.
+- primo scatto reale su iPhone (19 dicembre 2026): rilevatore, allineamento, data e salvataggio funzionanti; ha rivelato l'inquadratura troppo stretta (corretta nella 1.1.0) e un giudizio sullo scatto poco comprensibile (riprogettato nella 1.2.0);
+- percorso della 1.2.0 in Chrome: verdetto, confronto con la foto precedente, eliminazione e nuovo scatto, avviso di nuova versione.
 
 Non verificate nell'ambiente di sviluppo, da provare sul dispositivo:
 
@@ -126,6 +150,6 @@ Non verificate nell'ambiente di sviluppo, da provare sul dispositivo:
 
 Limiti:
 
-- l'app non cancella né sostituisce foto: per rimuoverne una si elimina il file dal repository;
+- dall'app si elimina solo la foto del giorno corrente; per rimuoverne una passata si elimina il file dal repository;
 - risoluzione del fotogramma 960 × 1200, scelta per contenere il peso dell'archivio (ordine di grandezza: 0,2–0,3 MB a foto, circa 100 MB l'anno);
 - serve la rete sia per scattare sia per rivedere foto non ancora scaricate sul dispositivo.

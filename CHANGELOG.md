@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 — 2026-12-19
+
+Giudizio sullo scatto chiaro, dopo la prova sul campo.
+
+- Quattro controlli in chiaro al posto della livella e delle letture numeriche: Volto intero, Distanza solita, Viso frontale, Altezza giusta, ciascuno con spia verde o ambra.
+- Cornice dell'inquadratura verde quando tutto è in regola, ambra altrimenti; una riga dice che cosa correggere.
+- Scatto automatico attivo di serie, con conto alla rovescia 3, 2, 1 a schermo.
+- Dopo lo scatto, verdetto «Scatto valido» o «Meglio ripetere» con i motivi; pulsanti «Ripeti» e «Salva» (o «Salva comunque») evidenziati secondo l'esito.
+- «Tieni premuto per vedere la foto precedente»: confronto immediato fra lo scatto nuovo e quello del giorno prima.
+- Impostazioni: «Elimina la foto di oggi e rifalla»; scatto automatico e foto in trasparenza spostati qui, per alleggerire la fotocamera.
+- Avviso «È disponibile la versione …» con «Aggiorna ora»; versione in uso in fondo al cruscotto.
+- Controlli dello scatto spostati nel nucleo (`esame`) e provati con Node.
+
 ## 1.1.0 — 2026-12-19
 
 Correzioni dopo il primo scatto reale su iPhone.

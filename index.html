@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=1.1.0">
+<link rel="stylesheet" href="style.css?v=1.2.0">
 </head>
 <body>
 
@@ -34,6 +34,11 @@
   Dimostrazione: le foto sono disegni generati al momento e nulla viene salvato.
   <a href="./">Esci dalla dimostrazione</a>
 </p>
+
+<div class="striscia-aggiorna" id="striscia-aggiorna" role="status" hidden>
+  <p id="aggiorna-testo"></p>
+  <button class="btn btn-primario" id="aggiorna-ora" type="button">Aggiorna ora</button>
+</div>
 
 <!-- ───────────── Collegamento all'archivio (primo avvio su ogni dispositivo) ───────────── -->
 <main class="collegamento" id="collegamento" hidden>
@@ -117,6 +122,7 @@
       <label class="spunta"><input type="checkbox" id="mont-dissolvenza"> Dissolvenza fra una foto e la successiva</label>
       <button class="btn btn-primario" id="btn-montaggio" type="button">Guarda il montaggio</button>
     </section>
+    <p class="piede" id="piede"></p>
   </div>
 </main>
 
@@ -137,36 +143,31 @@
         <line x1="480" y1="170" x2="480" y2="990"/>
         <circle cx="384" cy="540" r="16"/><circle cx="576" cy="540" r="16"/>
       </svg>
+      <div class="cam-conto" id="cam-conto" aria-live="assertive" hidden></div>
       <div class="cam-lampo" id="cam-lampo"></div>
     </div>
   </div>
   <div class="cam-pannello">
     <p class="cam-stato" id="cam-stato" role="status"></p>
-    <div class="cam-live" id="cam-live">
-      <div class="livella" title="Assetto della testa: porta il punto al centro">
-        <svg viewBox="-34 -34 68 68" aria-hidden="true">
-          <circle class="livella-bordo" r="30"/>
-          <circle class="livella-tolleranza" r="10"/>
-          <line x1="-30" y1="0" x2="30" y2="0"/><line x1="0" y1="-30" x2="0" y2="30"/>
-          <circle class="livella-punto" id="livella-punto" r="5"/>
-        </svg>
-        <span id="livella-testo">assetto</span>
-      </div>
-      <button class="otturatore" id="cam-scatta" type="button" aria-label="Scatta" disabled><span></span></button>
-      <dl class="cam-letture">
-        <div><dt>rollio corretto</dt><dd id="let-rollio">–</dd></div>
-        <div><dt>distanza</dt><dd id="let-distanza">–</dd></div>
-      </dl>
+    <div class="verdetto" id="verdetto" hidden>
+      <p class="verdetto-titolo" id="verdetto-titolo"></p>
+      <p class="verdetto-testo" id="verdetto-testo"></p>
     </div>
-    <div class="cam-opzioni" id="cam-opzioni">
-      <label class="cursore">Foto precedente in trasparenza
-        <input type="range" id="cam-fantasma-op" min="0" max="0.6" step="0.05">
-      </label>
-      <label class="spunta"><input type="checkbox" id="cam-auto"> Scatto automatico ad assetto corretto</label>
+    <ul class="controlli" id="controlli" aria-label="Controlli dello scatto" hidden>
+      <li data-c="quadro" data-stato="attesa"><span class="segno" aria-hidden="true">·</span><span class="voce">Volto intero</span><span class="valore"></span></li>
+      <li data-c="distanza" data-stato="attesa"><span class="segno" aria-hidden="true">·</span><span class="voce">Distanza solita</span><span class="valore"></span></li>
+      <li data-c="frontale" data-stato="attesa"><span class="segno" aria-hidden="true">·</span><span class="voce">Viso frontale</span><span class="valore"></span></li>
+      <li data-c="altezza" data-stato="attesa"><span class="segno" aria-hidden="true">·</span><span class="voce">Altezza giusta</span><span class="valore"></span></li>
+    </ul>
+    <div class="cam-live" id="cam-live">
+      <button class="otturatore" id="cam-scatta" type="button" aria-label="Scatta" disabled><span></span></button>
     </div>
     <div class="cam-revisione" id="cam-revisione" hidden>
-      <button class="btn btn-scuro" id="cam-ripeti" type="button">Ripeti lo scatto</button>
-      <button class="btn btn-primario" id="cam-salva" type="button">Salva nell'archivio</button>
+      <button class="btn btn-scuro confronta" id="cam-confronta" type="button">Tieni premuto per vedere la foto precedente</button>
+      <div class="cam-revisione-azioni">
+        <button class="btn btn-scuro" id="cam-ripeti" type="button">Ripeti</button>
+        <button class="btn btn-primario" id="cam-salva" type="button">Salva la foto di oggi</button>
+      </div>
     </div>
   </div>
   <video id="cam-video" playsinline muted></video>
@@ -217,6 +218,20 @@
     <input id="imp-dispositivo" maxlength="24">
   </label>
   <div class="imp-azione">
+    <label class="spunta"><input type="checkbox" id="imp-auto"> Scatto automatico</label>
+    <p>Quando i quattro controlli sono verdi parte un conto alla rovescia di tre secondi e la foto si scatta da sola.</p>
+  </div>
+  <div class="imp-azione">
+    <label class="cursore">Foto precedente in trasparenza
+      <input type="range" id="imp-fantasma" min="0" max="0.6" step="0.05">
+    </label>
+    <p>Mentre inquadri, la foto del giorno prima resta sovrapposta in trasparenza: aiuta a ritrovare espressione e postura. Tutto a sinistra la nasconde.</p>
+  </div>
+  <div class="imp-azione" id="imp-rifai-blocco">
+    <p>La foto di oggi non ti convince? Puoi eliminarla e scattarne un'altra. Le foto dei giorni passati non si possono toccare.</p>
+    <button class="btn btn-quieto" id="imp-rifai" type="button">Elimina la foto di oggi e rifalla</button>
+  </div>
+  <div class="imp-azione">
     <p>La distanza abituale dalla fotocamera viene memorizzata al primo scatto fatto da questo dispositivo.</p>
     <button class="btn btn-quieto" id="imp-distanza" type="button">Azzera la distanza di riferimento</button>
   </div>
@@ -228,6 +243,6 @@
 
 <div class="avviso" id="avviso" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="app.js?v=1.1.0"></script>
+<script type="module" src="app.js?v=1.2.0"></script>
 </body>
 </html>

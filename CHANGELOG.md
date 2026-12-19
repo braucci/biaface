@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 — 2026-12-19
+
+Correzioni dopo il primo scatto reale su iPhone.
+
+- Inquadratura più ampia: distanza fra gli occhi dal 24 % al 20 % della larghezza del fotogramma. Restano visibili orecchie, collo e spalle; la data non tocca più i capelli.
+- Lo scatto si sblocca solo se il fotogramma è interamente coperto dall'immagine della fotocamera: niente più bande scure ai bordi.
+- Messaggi distinti: «Allontana il telefono», «Raddrizza la testa», «Sposta il telefono per centrare il volto».
+- Guide della fotocamera ridisegnate sulle proporzioni misurate.
+- Richiesta del sensore in 4:3 quando disponibile (campo orizzontale più ampio in verticale); le dimensioni del sensore compaiono in alto a destra.
+- Distanza di riferimento azzerata: viene fissata di nuovo al primo scatto con la nuova inquadratura.
+- File richiamati con il numero di versione, perché il browser non mescoli file vecchi e nuovi dopo un aggiornamento.
+
 ## 1.0.0 — 2026-12-19
 
 Prima versione.

@@ -180,7 +180,7 @@ button.cal-cella:hover { background: #fdf1f1; }
 .cam-barra { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0.5rem; padding-bottom: 0.5rem; }
 .cam-barra .btn { justify-self: start; }
 .cam-data { font: 500 0.875rem var(--mono); text-align: center; }
-.cam-modo { justify-self: end; font-size: 0.75rem; color: #aab3bb; text-align: right; }
+.cam-modo { justify-self: end; font-size: 0.75rem; color: #aab3bb; text-align: right; white-space: pre-line; }
 .cam-quadro { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; container-type: size; }
 .cam-tela { position: relative; width: min(100vw - 1.5rem, (100dvh - 17rem) * 0.8); width: min(100cqw, 100cqh * 0.8); aspect-ratio: 4 / 5; background: #20242a; overflow: hidden; }
 .cam-tela canvas, .cam-tela img, .cam-guida { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

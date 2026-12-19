@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1.1.0">
 </head>
 <body>
 
@@ -78,9 +78,9 @@
       <figure class="quadro" id="oggi-quadro">
         <img id="oggi-img" alt="" hidden>
         <svg class="quadro-guida" id="oggi-guida" viewBox="0 0 960 1200" aria-hidden="true">
-          <ellipse cx="480" cy="545" rx="265" ry="420"/>
-          <line x1="150" y1="540" x2="810" y2="540"/>
-          <circle cx="364.8" cy="540" r="16"/><circle cx="595.2" cy="540" r="16"/>
+          <ellipse cx="480" cy="578" rx="222" ry="362"/>
+          <line x1="200" y1="540" x2="760" y2="540"/>
+          <circle cx="384" cy="540" r="16"/><circle cx="576" cy="540" r="16"/>
         </svg>
         <span class="tacca tl"></span><span class="tacca tr"></span><span class="tacca bl"></span><span class="tacca br"></span>
       </figure>
@@ -132,10 +132,10 @@
       <canvas id="cam-canvas" width="960" height="1200"></canvas>
       <img id="cam-fantasma" alt="" hidden>
       <svg class="cam-guida" id="cam-guida" viewBox="0 0 960 1200" aria-hidden="true" hidden>
-        <ellipse cx="480" cy="545" rx="265" ry="420"/>
+        <ellipse cx="480" cy="578" rx="222" ry="362"/>
         <line x1="0" y1="540" x2="960" y2="540"/>
-        <line x1="480" y1="120" x2="480" y2="1000"/>
-        <circle cx="364.8" cy="540" r="16"/><circle cx="595.2" cy="540" r="16"/>
+        <line x1="480" y1="170" x2="480" y2="990"/>
+        <circle cx="384" cy="540" r="16"/><circle cx="576" cy="540" r="16"/>
       </svg>
       <div class="cam-lampo" id="cam-lampo"></div>
     </div>
@@ -228,6 +228,6 @@
 
 <div class="avviso" id="avviso" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=1.1.0"></script>
 </body>
 </html>

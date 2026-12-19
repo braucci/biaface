@@ -1,5 +1,5 @@
 // BiaFace — interfaccia. La logica pura sta in core.js.
-import * as C from './core.js';
+import * as C from './core.js?v=1.1.0';
 
 const { W, H } = C.FORMATO;
 
@@ -353,9 +353,14 @@ async function caricaRilevatore() {
   catch { cam.rilevatore = await visione.FaceLandmarker.createFromOptions(file, opzioni('CPU')); }
 }
 
+function scriviModo() {
+  const etichetta = { carico: 'carico il rilevatore…', auto: 'allineamento automatico', manuale: 'allineamento manuale' }[cam.modo];
+  $('#cam-modo').textContent = cam.dim ? `${etichetta}\nsensore ${cam.dim}` : etichetta;
+}
+
 function impostaModo(modo) {
   cam.modo = modo;
-  $('#cam-modo').textContent = { carico: 'carico il rilevatore…', auto: 'allineamento automatico', manuale: 'allineamento manuale' }[modo];
+  scriviModo();
   nascondi($('#cam-guida'), modo === 'auto');
   $('#cam-live').classList.toggle('manuale', modo === 'manuale');
   $('.livella').classList.toggle('assente', modo !== 'auto');
@@ -379,7 +384,7 @@ async function apriFotocamera() {
   document.body.style.overflow = 'hidden';
   cam.ctx = $('#cam-canvas').getContext('2d', { alpha: false });
   cam.ctx.fillStyle = '#20242a'; cam.ctx.fillRect(0, 0, W, H);
-  cam.distRif = memoria.leggi('distanza');
+  cam.distRif = memoria.leggi('distanzaRif');
   $('#cam-data').textContent = C.dataBreve(stato.oggi);
   faseLive();
   scrivi($('#cam-stato'), 'Avvio la fotocamera…', '');
@@ -389,7 +394,7 @@ async function apriFotocamera() {
   try {
     cam.flusso = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1440 } },
     });
   } catch (e) {
     chiudiFotocamera();
@@ -438,6 +443,7 @@ function cicloFotocamera(ora) {
   const video = $('#cam-video');
   const w = video.videoWidth, h = video.videoHeight;
   if (video.readyState < 2 || !w || !h) return;
+  if (cam.dim !== `${w}\u00a0×\u00a0${h}`) { cam.dim = `${w}\u00a0×\u00a0${h}`; scriviModo(); }
 
   let T = null, lettura = null;
   if (cam.modo === 'auto') {
@@ -457,6 +463,7 @@ function cicloFotocamera(ora) {
     }
   }
   cam.volto = !!lettura;
+  if (!lettura) cam.quadroOk = false;
   cam.rapporto = lettura?.rapporto ?? 0;
   const Td = T ?? C.adattaCopertura(w, h);
   C.disegnaAllineata(cam.ctx, video, Td);
@@ -465,18 +472,22 @@ function cicloFotocamera(ora) {
 
 function aggiornaLetture(l, T, w, h, ora) {
   const st = $('#cam-stato'), livella = $('.livella');
-  $('#cam-scatta').disabled = !l;
   nascondi($('#cam-guida'), !!l);
   livella.classList.toggle('assente', !l?.assetto);
   if (!l) {
     cam.okDa = 0;
+    $('#cam-scatta').disabled = true;
     scrivi(st, 'Porta il volto nell\'inquadratura.', 'attenzione');
     scrivi($('#let-rollio'), '–', ''); scrivi($('#let-distanza'), '–', '');
     return;
   }
   const a = l.assetto;
   const okAssetto = !a || (Math.abs(a.imbardata) <= TOLL.imbardata && Math.abs(a.beccheggio) <= TOLL.beccheggio);
+  const [iw, ih] = C.ingombro(T);
+  const okDimensioni = iw <= w + 1 && ih <= h + 1;
   const okQuadro = C.copertura(T, w, h);
+  cam.quadroOk = okQuadro;
+  $('#cam-scatta').disabled = !okQuadro; // mai più bande scure nel file salvato
   const okScala = C.scala(T) <= TOLL.scalaMax;
   const scarto = cam.distRif ? l.rapporto / cam.distRif - 1 : 0;
   const okDistanza = Math.abs(scarto) <= TOLL.distanza;
@@ -495,7 +506,13 @@ function aggiornaLetture(l, T, w, h, ora) {
   }
 
   let testo = 'Assetto corretto.', classe = 'ok';
-  if (!okQuadro) { testo = 'Centra il volto: l\'inquadratura esce dal fotogramma.'; classe = 'attenzione'; }
+  if (!okDimensioni) {
+    testo = Math.abs(C.rotazione(T)) > 6
+      ? 'Raddrizza la testa: così inclinata non entra nel fotogramma.'
+      : 'Allontana il telefono: il volto è troppo grande per il fotogramma.';
+    classe = 'attenzione';
+  }
+  else if (!okQuadro) { testo = 'Sposta il telefono per centrare il volto.'; classe = 'attenzione'; }
   else if (!okScala) { testo = 'Avvicinati: il volto è troppo piccolo.'; classe = 'attenzione'; }
   else if (!okAssetto) { testo = 'Guarda dritto nell\'obiettivo: porta il punto al centro.'; classe = 'attenzione'; }
   else if (!okDistanza) { testo = scarto > 0 ? 'Allontanati un poco: sei più vicino del solito.' : 'Avvicinati un poco: sei più lontano del solito.'; classe = 'attenzione'; }
@@ -525,7 +542,7 @@ function faseLive() {
 
 function scatta() {
   if (cam.fase !== 'live' || !cam.attiva) return;
-  if (cam.modo === 'carico' || (cam.modo === 'auto' && !cam.volto)) return;
+  if (cam.modo === 'carico' || (cam.modo === 'auto' && (!cam.volto || !cam.quadroOk))) return;
   cam.fase = 'revisione';
   cam.chiave = C.chiaveData();
   cam.rapportoScatto = cam.rapporto;
@@ -556,7 +573,7 @@ async function salvaScatto() {
     stato.foto.set(chiave, f);
     stato.ordine = [...stato.foto.keys()].sort();
     if (!stato.demo) memoria.scrivi('elenco', [...stato.foto.values()]);
-    if (!cam.distRif && cam.rapportoScatto > 0) memoria.scrivi('distanza', cam.rapportoScatto);
+    if (!cam.distRif && cam.rapportoScatto > 0) memoria.scrivi('distanzaRif', cam.rapportoScatto);
     chiudiFotocamera();
     const s = C.scomponi(chiave);
     stato.vista = { anno: s.anno, mese: s.mese };
@@ -830,6 +847,8 @@ function fotoSintetica(chiave, inizio, giorni) {
   sfondo.addColorStop(0, `hsl(${205 + oscilla(1) * 14}, 16%, ${80 - oscilla(2) * 8}%)`);
   sfondo.addColorStop(1, `hsl(210, 14%, ${66 - oscilla(3) * 6}%)`);
   x.fillStyle = sfondo; x.fillRect(0, 0, W, H);
+  const kd = C.FORMATO.distOcchi / 0.24; // il disegno nasce per il formato 1.0
+  x.save(); x.translate(480, 540); x.scale(kd, kd); x.translate(-480, -540);
   x.fillStyle = `hsl(${215 + oscilla(4) * 120}, 28%, 34%)`;                       // spalle
   x.beginPath(); x.ellipse(480, 1290, 470, 260, 0, 0, 2 * Math.PI); x.fill();
   x.fillStyle = '#d2a183'; x.fillRect(395, 880, 170, 180);                         // collo
@@ -841,7 +860,7 @@ function fotoSintetica(chiave, inizio, giorni) {
   x.beginPath(); x.ellipse(480, 760, 228, 215, 0, 0.08 * Math.PI, 0.92 * Math.PI); x.ellipse(480, 690, 250, 150, 0, 0.92 * Math.PI, 0.08 * Math.PI, true); x.fill();
   x.fillStyle = '#3a302b';                                                         // capelli che crescono
   x.beginPath(); x.ellipse(480, 300 - 30 * k, 262 + 14 * k, 190 + 46 * k, 0, Math.PI, 2 * Math.PI); x.ellipse(480, 300 - 30 * k, 262 + 14 * k, 60 + 30 * k, 0, 0, Math.PI); x.fill();
-  for (const cx of [C.bersaglioOcchi()[0][0], C.bersaglioOcchi()[1][0]]) {         // occhi sui bersagli
+  for (const cx of [364.8, 595.2]) {         // occhi sui bersagli
     x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx, 540, 46, 24, 0, 0, 2 * Math.PI); x.fill();
     x.fillStyle = '#2f3b46'; x.beginPath(); x.arc(cx, 540, 18, 0, 2 * Math.PI); x.fill();
     x.strokeStyle = '#3a302b'; x.lineWidth = 12; x.lineCap = 'round';
@@ -851,6 +870,7 @@ function fotoSintetica(chiave, inizio, giorni) {
   x.beginPath(); x.moveTo(480, 560); x.lineTo(456, 706); x.lineTo(500, 712); x.stroke();
   x.strokeStyle = '#8f4f47'; x.lineWidth = 12;                                     // bocca
   x.beginPath(); x.moveTo(400, 812); x.quadraticCurveTo(480, 824 + oscilla(5) * 26, 560, 812); x.stroke();
+  x.restore();
   timbraData(x, chiave);
   return new Promise((fatto) => tela.toBlob(fatto, 'image/jpeg', 0.86));
 }
@@ -980,10 +1000,10 @@ function collegaEventi() {
     stato.config.dispositivo = e.target.value.trim() || dispositivoPredefinito();
     memoria.scrivi('config', stato.config);
   });
-  $('#imp-distanza').addEventListener('click', () => { memoria.togli('distanza'); avviso('Distanza di riferimento azzerata: verrà fissata al prossimo scatto.'); });
+  $('#imp-distanza').addEventListener('click', () => { memoria.togli('distanzaRif'); avviso('Distanza di riferimento azzerata: verrà fissata al prossimo scatto.'); });
   $('#imp-scollega').addEventListener('click', () => {
     if (!confirm('Scollegare questo dispositivo dall\'archivio? Le foto restano su GitHub.')) return;
-    ['config', 'elenco', 'distanza'].forEach((k) => memoria.togli(k));
+    ['config', 'elenco', 'distanza', 'distanzaRif'].forEach((k) => memoria.togli(k));
     location.href = location.pathname;
   });
 
@@ -997,6 +1017,7 @@ async function avvia() {
   stato.demo = parametri.has('demo');
   const o = C.scomponi(stato.oggi);
   stato.vista = { anno: o.anno, mese: o.mese };
+  memoria.togli('distanza'); // riferimento della v1.0, non più valido con la nuova inquadratura
   document.fonts?.load?.('600 34px "JetBrains Mono"').catch(() => {});
 
   if (stato.demo) {

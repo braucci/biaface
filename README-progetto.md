@@ -1,6 +1,6 @@
 # BiaFace — note di progetto
 
-Versione 1.0.0
+Versione 1.1.0
 
 ## 1. Struttura
 
@@ -9,7 +9,7 @@ Versione 1.0.0
 | `core.js` | Nucleo logico senza DOM: date e percorsi, similitudine di allineamento, angoli d'assetto, client dell'archivio. Si prova con Node. |
 | `app.js` | Interfaccia: cruscotto, calendario, fotocamera, visore, montaggio, impostazioni. |
 | `index.html`, `style.css` | Pagina e foglio di stile. |
-| `tests/core.test.js` | 16 prove del nucleo (`npm test`). |
+| `tests/core.test.js` | 17 prove del nucleo (`npm test`). |
 | `manifest.webmanifest`, `icone/` | Installazione sulla schermata Home. |
 
 Nessuna fase di compilazione: i file si pubblicano così come sono. Dipendenze esterne caricate a tempo di esecuzione: i caratteri (Google Fonts) e, solo all'apertura della fotocamera, MediaPipe Face Landmarker 1.5.0 da jsDelivr con il relativo modello.
@@ -22,7 +22,9 @@ Si vuole che in ogni foto il volto occupi la stessa posizione, con la stessa gra
 
 Nel fotogramma canonico $W \times H = 960 \times 1200$ gli occhi devono cadere in
 
-$$q_{1,2} = \left(\tfrac{W}{2} \mp \tfrac{d}{2},\; 0{,}45\,H\right), \qquad d = 0{,}24\,W = 230{,}4\ \text{px}.$$
+$$q_{1,2} = \left(\tfrac{W}{2} \mp \tfrac{d}{2},\; 0{,}45\,H\right), \qquad d = 0{,}20\,W = 192\ \text{px}.$$
+
+Con questa scala, misurata sul primo scatto reale, il capo cade fra il 15 % e il 78 % dell'altezza: restano visibili orecchie, collo e spalle, e la data in alto non tocca i capelli. (La versione 1.0 usava $d = 0{,}24\,W$: inquadratura troppo stretta.)
 
 ### 2.2 La trasformazione
 
@@ -58,7 +60,17 @@ Mento, bocca e orecchie risultano allineati quando l'assetto è entro tolleranza
 
 ### 2.4 Copertura del fotogramma
 
-Se il volto è troppo vicino a un bordo del sensore, il fotogramma canonico uscirebbe dall'immagine sorgente. Poiché la trasformazione è affine e il sorgente è un rettangolo (convesso), basta verificare che la controimmagine dei quattro vertici del fotogramma cada nel rettangolo sorgente (`copertura`).
+Il fotogramma canonico, riportato nel sorgente, è un rettangolo $W/k \times H/k$ ruotato di $-\theta$, con $k = |a|$ e $\theta = \arg a$. Se esce dall'immagine della fotocamera, nel file compaiono bande scure.
+
+**Verifica di copertura.** La trasformazione è affine e il sorgente è un rettangolo (convesso): basta che le controimmagini dei quattro vertici del fotogramma cadano nel sorgente (`copertura`). Lo scatto si sblocca solo se la verifica è soddisfatta.
+
+**Diagnosi: spostare o allontanare?** Un insieme convesso entra, per qualche traslazione, in un rettangolo allineato agli assi se e solo se vi entra il suo rettangolo circoscritto, le cui dimensioni sono
+
+$$\frac{W\,|\cos\theta| + H\,|\sin\theta|}{k} \times \frac{W\,|\sin\theta| + H\,|\cos\theta|}{k} \qquad (\texttt{ingombro}).$$
+
+Se l'ingombro entra nel sorgente basta spostare il telefono; altrimenti nessuno spostamento basta e l'app chiede di allontanare il telefono (o di raddrizzare la testa, se $|\theta| > 6^\circ$).
+
+Esempio: sensore largo 1080 px in verticale, testa diritta. Serve $960\,e/192 \le 1080$, cioè una distanza fra gli occhi $e \le 216$ px, il 20 % della larghezza. Con la testa inclinata di 4,5° il limite scende a circa 197 px. Il primo scatto reale aveva $e \approx 0{,}24$ della larghezza e un rollio di circa 4,5°: da qui le bande scure, che la versione 1.0 non impediva.
 
 ### 2.5 Ripiego manuale
 
@@ -101,13 +113,14 @@ L'esportazione registra il canvas con `MediaRecorder` in tempo reale: MP4 dove i
 
 Eseguite:
 
-- 16 prove del nucleo con Node (date, percorsi, similitudine, assetto, archivio con server simulato, concorrenza fra due dispositivi);
-- prova al pixel in Chrome: due marcatori ruotati di 12° e a scala 1,36 finiscono sui bersagli con errore < 0,1 px;
+- 17 prove del nucleo con Node (date, percorsi, similitudine, ingombro e copertura, assetto, archivio con server simulato, concorrenza fra due dispositivi);
+- prova al pixel in Chrome: due marcatori ruotati di 12° finiscono sui bersagli con errore < 0,05 px;
 - percorso completo in Chrome con fotocamera simulata e archivio dimostrativo: scatto, revisione, salvataggio, blocco del giorno, calendario, visore, montaggio, esportazione MP4.
+
+- primo scatto reale su iPhone (19 dicembre 2026): rilevatore, allineamento, data e salvataggio funzionanti; ha rivelato l'inquadratura troppo stretta corretta nella 1.1.0.
 
 Non verificate nell'ambiente di sviluppo, da provare sul dispositivo:
 
-- allineamento automatico con il rilevatore reale e una fotocamera vera;
 - comportamento su Safari per iOS (fotocamera in modalità app, esportazione video);
 - chiamate reali all'API di GitHub (provate contro un server simulato che ne riproduce le risposte documentate).
 

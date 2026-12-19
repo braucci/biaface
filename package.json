@@ -1,6 +1,6 @@
 {
   "name": "biaface",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Un volto al giorno: autoritratto quotidiano allineato, calendario e montaggio in time-lapse.",
   "type": "module",
   "private": true,

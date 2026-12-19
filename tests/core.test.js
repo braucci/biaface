@@ -60,7 +60,7 @@ test('serie di giorni consecutivi', () => {
 test('similitudine: porta esattamente gli occhi sul bersaglio', () => {
   const [q1, q2] = C.bersaglioOcchi();
   vicino(q1[1], 540); vicino(q2[1], 540);
-  vicino(q2[0] - q1[0], 230.4);
+  vicino(q2[0] - q1[0], 192);
   let seme = 42;
   const casuale = () => ((seme = (seme * 1664525 + 1013904223) >>> 0) / 2 ** 32);
   for (let i = 0; i < 500; i++) {
@@ -82,8 +82,8 @@ test('similitudine: porta esattamente gli occhi sul bersaglio', () => {
 });
 
 test('similitudine: scala e rotazione attese', () => {
-  // occhi distanti 115,2 px e inclinati di 10° → scala 2, rotazione −10°
-  const a = (10 * Math.PI) / 180, d = 115.2;
+  // occhi distanti 96 px e inclinati di 10° → scala 2, rotazione −10°
+  const a = (10 * Math.PI) / 180, d = 96;
   const p1 = [300, 400], p2 = [300 + d * Math.cos(a), 400 + d * Math.sin(a)];
   const T = C.similitudine(p1, p2, ...C.bersaglioOcchi());
   vicino(C.scala(T), 2, 1e-9);
@@ -113,6 +113,33 @@ test('copertura del fotogramma', () => {
   // volto nell'angolo del sensore: il fotogramma esce dal sorgente
   const T = C.similitudine([50, 60], [280, 60], ...C.bersaglioOcchi());
   assert.equal(C.copertura(T, 1080, 1920), false);
+});
+
+test('ingombro: la copertura è possibile se e solo se l\'ingombro entra nel sorgente', () => {
+  const w = 1080, h = 1920;
+  // senza rotazione l'ingombro vale (W/k, H/k)
+  const T0 = C.adattaCopertura(w, h);
+  const [a0, b0] = C.ingombro(T0);
+  vicino(a0, 960 / C.scala(T0), 1e-9); vicino(b0, 1200 / C.scala(T0), 1e-9);
+  // fotogramma centrato sul sorgente: copertura ⇔ ingombro ≤ (w, h)
+  let concordi = 0;
+  for (let k = 0.6; k <= 1.6; k += 0.05) {
+    for (let g = -20; g <= 20; g += 2.5) {
+      const t = (g * Math.PI) / 180;
+      const ar = k * Math.cos(t), ai = k * Math.sin(t);
+      const p = [w / 2, h / 2], q = [480, 600];
+      const T = { ar, ai, br: q[0] - (ar * p[0] - ai * p[1]), bi: q[1] - (ai * p[0] + ar * p[1]) };
+      const [iw, ih] = C.ingombro(T);
+      const entra = iw <= w + 1e-6 && ih <= h + 1e-6;
+      assert.equal(C.copertura(T, w, h, 960, 1200, 1e-6), entra, `k=${k} θ=${g}`);
+      concordi++;
+    }
+  }
+  assert.ok(concordi > 300);
+  // caso del primo scatto reale: volto grande e testa inclinata di 4,5°
+  const t = (4.5 * Math.PI) / 180, e = 255;
+  const T = C.similitudine([412, 900], [412 + e * Math.cos(t), 900 + e * Math.sin(t)], ...C.bersaglioOcchi());
+  assert.ok(C.ingombro(T)[0] > w); // nessuno spostamento basterebbe: va allontanato il telefono
 });
 
 test('angoli d\'assetto dalla matrice di rotazione', () => {

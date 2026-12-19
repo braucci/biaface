@@ -2,7 +2,7 @@
 // Nessuna dipendenza dal DOM: tutto ciò che sta qui si prova con Node
 // (vedi tests/core.test.js) senza browser né fotocamera.
 
-export const VERSIONE = '1.0.0';
+export const VERSIONE = '1.1.0';
 
 export const MESI = [
   'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
@@ -18,7 +18,7 @@ export const FORMATO = Object.freeze({
   W: 960,          // larghezza [px]
   H: 1200,         // altezza [px], rapporto 4:5
   occhiY: 0.45,    // quota della linea degli occhi, frazione di H
-  distOcchi: 0.24, // distanza fra i centri degli occhi, frazione di W
+  distOcchi: 0.20, // distanza fra i centri degli occhi, frazione di W (v1.0: 0,24)
 });
 
 const due = (n) => String(n).padStart(2, '0');
@@ -202,6 +202,20 @@ export function copertura(T, w, h, W = FORMATO.W, H = FORMATO.H, tol = 1) {
     const [x, y] = inversa(T, q);
     return x >= -tol && x <= w + tol && y >= -tol && y <= h + tol;
   });
+}
+
+/**
+ * Ingombro, in pixel del sorgente, del rettangolo circoscritto al fotogramma
+ * canonico riportato nel sorgente: [larghezza, altezza].
+ * La controimmagine del fotogramma è un rettangolo W/k × H/k ruotato di −θ;
+ * un insieme convesso entra in un rettangolo allineato agli assi, per qualche
+ * traslazione, se e solo se vi entra il suo rettangolo circoscritto. Dunque:
+ * ingombro ≤ (w, h)  ⇔  spostando il telefono la copertura è possibile;
+ * altrimenti il volto è troppo grande (telefono troppo vicino) o troppo inclinato.
+ */
+export function ingombro(T, W = FORMATO.W, H = FORMATO.H) {
+  const k = scala(T), c = Math.abs(T.ar) / k, s = Math.abs(T.ai) / k;
+  return [(W * c + H * s) / k, (W * s + H * c) / k];
 }
 
 /**
